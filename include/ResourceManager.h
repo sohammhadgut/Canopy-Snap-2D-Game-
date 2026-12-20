@@ -1,8 +1,8 @@
 #pragma once
 
 #include "Common.h"
-#include <unordered_map>
 #include <string>
+#include <unordered_map>
 
 class ResourceManager {
 public:
@@ -13,13 +13,13 @@ public:
     ResourceManager& operator=(const ResourceManager&) = delete;
 
     // Texture management
-    Texture2D& LoadTexture(const std::string& name, const std::string& filepath);
+    Texture2D& LoadTexture(const std::string& name, const std::string& filepath, bool pixelArt = false);
     Texture2D& GetTexture(const std::string& name);
     bool HasTexture(const std::string& name) const;
     void UnloadTexture(const std::string& name);
     void UnloadAll();
 
-    // Generates sample spritesheets/textures into assets/textures if not present
+    // Load all runtime game textures from the assets folder
     void InitializeDefaultAssets();
 
 private:

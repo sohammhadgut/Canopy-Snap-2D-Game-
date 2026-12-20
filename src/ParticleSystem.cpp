@@ -1,7 +1,16 @@
 #include "ParticleSystem.h"
-#include <cstdlib>
-#include <cmath>
 #include <algorithm>
+#include <cmath>
+
+namespace {
+float RandUnit() {
+    return static_cast<float>(GetRandomValue(0, 1000)) / 1000.0f;
+}
+
+float RandRange(float minVal, float maxVal) {
+    return minVal + RandUnit() * (maxVal - minVal);
+}
+} // namespace
 
 ParticleSystem& ParticleSystem::GetInstance() {
     static ParticleSystem instance;
@@ -9,14 +18,23 @@ ParticleSystem& ParticleSystem::GetInstance() {
 }
 
 ParticleSystem::ParticleSystem() {
-    m_particles.reserve(1000);
+    m_particles.reserve(MAX_PARTICLES);
 }
 
 void ParticleSystem::Clear() {
     m_particles.clear();
 }
 
+void ParticleSystem::PushParticle(const Particle& p) {
+    if (m_particles.size() >= MAX_PARTICLES) {
+        return;
+    }
+    m_particles.push_back(p);
+}
+
 void ParticleSystem::Update(float dt) {
+    const float damp = ExpDampFactor(2.2f, dt);
+
     for (auto& p : m_particles) {
         if (!p.active) continue;
 
@@ -28,15 +46,13 @@ void ParticleSystem::Update(float dt) {
 
         p.position.x += p.velocity.x * dt;
         p.position.y += p.velocity.y * dt;
-
-        // Mild deceleration/friction
-        p.velocity.x *= (1.0f - dt * 2.0f);
-        p.velocity.y *= (1.0f - dt * 2.0f);
+        p.velocity.x *= damp;
+        p.velocity.y *= damp;
     }
 
-    // Clean up inactive particles periodically
     m_particles.erase(
-        std::remove_if(m_particles.begin(), m_particles.end(), [](const Particle& p) { return !p.active; }),
+        std::remove_if(m_particles.begin(), m_particles.end(),
+                       [](const Particle& p) { return !p.active; }),
         m_particles.end()
     );
 }
@@ -45,94 +61,69 @@ void ParticleSystem::Draw() const {
     for (const auto& p : m_particles) {
         if (!p.active) continue;
 
-        float alphaRatio = std::clamp(p.life / p.maxLife, 0.0f, 1.0f);
+        const float ratio = std::clamp(p.life / p.maxLife, 0.0f, 1.0f);
         Color c = p.color;
-        c.a = static_cast<unsigned char>(c.a * alphaRatio);
+        c.a = static_cast<unsigned char>(c.a * ratio);
 
-        float currentSize = p.size * alphaRatio;
-        if (currentSize > 0.5f) {
+        const float currentSize = p.size * (0.35f + 0.65f * ratio);
+        if (currentSize > 0.4f) {
             DrawCircleV(p.position, currentSize, c);
         }
     }
 }
 
 void ParticleSystem::EmitTrail(Vector2 pos, Vector2 vel, Color color, float size, float life) {
-    // Add jitter
-    float jx = ((rand() % 100) / 100.0f - 0.5f) * 6.0f;
-    float jy = ((rand() % 100) / 100.0f - 0.5f) * 6.0f;
-    Vector2 pVel = { -vel.x * 0.15f + jx, -vel.y * 0.15f + jy };
+    const float jx = RandRange(-3.0f, 3.0f);
+    const float jy = RandRange(-3.0f, 3.0f);
+    const Vector2 pVel = { -vel.x * 0.14f + jx * 4.0f, -vel.y * 0.14f + jy * 4.0f };
 
-    m_particles.push_back({
-        { pos.x + jx, pos.y + jy },
-        pVel,
-        color,
-        size,
-        life,
-        life,
-        true
-    });
+    PushParticle({ { pos.x + jx, pos.y + jy }, pVel, color, size, life, life, true });
 }
 
 void ParticleSystem::EmitBurst(Vector2 pos, int count, Color color, float minSpeed, float maxSpeed, float life) {
     for (int i = 0; i < count; ++i) {
-        float angle = ((rand() % 360) * DEG2RAD);
-        float speed = minSpeed + (rand() % 1000) / 1000.0f * (maxSpeed - minSpeed);
-        Vector2 vel = { std::cos(angle) * speed, std::sin(angle) * speed };
-        float pLife = life * (0.6f + (rand() % 100) / 100.0f * 0.8f);
-        float size = 2.0f + (rand() % 100) / 100.0f * 3.5f;
+        const float angle = RandRange(0.0f, 2.0f * PI);
+        const float speed = RandRange(minSpeed, maxSpeed);
+        const Vector2 vel = { std::cos(angle) * speed, std::sin(angle) * speed };
+        const float pLife = life * RandRange(0.6f, 1.3f);
+        const float size = RandRange(2.0f, 5.5f);
 
-        m_particles.push_back({
-            pos,
-            vel,
-            color,
-            size,
-            pLife,
-            pLife,
-            true
-        });
+        PushParticle({ pos, vel, color, size, pLife, pLife, true });
     }
 }
 
 void ParticleSystem::EmitWoodSplinters(Vector2 pos, int count) {
-    Color woodDark = { 120, 60, 20, 255 };
-    Color woodLight = { 185, 120, 50, 255 };
-    Color mossGreen = { 76, 175, 80, 255 };
+    constexpr Color woodDark  = { 120,  60, 20, 255 };
+    constexpr Color woodLight = { 185, 120, 50, 255 };
+    constexpr Color mossGreen = {  76, 175, 80, 255 };
 
     for (int i = 0; i < count; ++i) {
-        float angle = ((rand() % 360) * DEG2RAD);
-        float speed = 150.0f + (rand() % 400);
-        Vector2 vel = { std::cos(angle) * speed, std::sin(angle) * speed };
-        Color c = (i % 3 == 0) ? mossGreen : ((i % 2 == 0) ? woodDark : woodLight);
+        const float angle = RandRange(0.0f, 2.0f * PI);
+        const float speed = RandRange(150.0f, 540.0f);
+        const Vector2 vel = { std::cos(angle) * speed, std::sin(angle) * speed };
+        const Color c = (i % 3 == 0) ? mossGreen : ((i % 2 == 0) ? woodDark : woodLight);
+        const float pLife = RandRange(0.45f, 0.95f);
 
-        m_particles.push_back({
-            pos,
-            vel,
-            c,
-            3.0f + (rand() % 4),
-            0.5f + (rand() % 50) / 100.0f,
-            0.6f,
-            true
-        });
+        PushParticle({ pos, vel, c, RandRange(3.0f, 6.5f), pLife, pLife, true });
     }
 }
 
 void ParticleSystem::EmitTailSnap(Vector2 pos, Vector2 targetNode) {
-    // Sparks along the snap vector
-    Vector2 diff = Vector2Subtract(targetNode, pos);
-    float dist = Vector2Length(diff);
-    Vector2 dir = (dist > 0.001f) ? Vector2Scale(diff, 1.0f / dist) : Vector2{ 1.0f, 0.0f };
+    const Vector2 diff = Vector2Subtract(targetNode, pos);
+    const float dist = Vector2Length(diff);
+    const Vector2 dir = (dist > 0.001f) ? Vector2Scale(diff, 1.0f / dist) : Vector2{ 1.0f, 0.0f };
 
-    int segments = std::min(15, static_cast<int>(dist / 10.0f));
+    const int segments = std::max(1, std::min(15, static_cast<int>(dist / 10.0f)));
     for (int i = 0; i <= segments; ++i) {
-        float t = static_cast<float>(i) / segments;
-        Vector2 p = Vector2Add(pos, Vector2Scale(diff, t));
-        float jitterX = ((rand() % 100) / 100.0f - 0.5f) * 12.0f;
-        float jitterY = ((rand() % 100) / 100.0f - 0.5f) * 12.0f;
+        const float t = static_cast<float>(i) / static_cast<float>(segments);
+        const Vector2 p = Vector2Add(pos, Vector2Scale(diff, t));
+        const float jitterX = RandRange(-6.0f, 6.0f);
+        const float jitterY = RandRange(-6.0f, 6.0f);
 
-        m_particles.push_back({
+        PushParticle({
             { p.x + jitterX, p.y + jitterY },
             { dir.x * 50.0f + jitterX * 4.0f, dir.y * 50.0f + jitterY * 4.0f },
-            Color{ 0, 255, 220, 255 }, // Cyan kinetic shock
+            Color{ 0, 255, 220, 255 },
             3.5f,
             0.22f,
             0.22f,
@@ -140,25 +131,20 @@ void ParticleSystem::EmitTailSnap(Vector2 pos, Vector2 targetNode) {
         });
     }
 
-    // Radial flash at the node
     EmitBurst(targetNode, 18, Color{ 0, 255, 230, 255 }, 120.0f, 320.0f, 0.35f);
 }
 
 void ParticleSystem::EmitSporeFog(Vector2 pos, float width) {
-    if (rand() % 3 != 0) return; // limit emission rate
-    float px = pos.x + (rand() % static_cast<int>(std::max(10.0f, width)));
-    float py = pos.y + ((rand() % 40) - 20.0f);
-    float vy = -30.0f - (rand() % 60);
-    float vx = ((rand() % 100) / 100.0f - 0.5f) * 35.0f;
+    if (GetRandomValue(0, 2) != 0) return;
+    const float px = pos.x + RandRange(0.0f, std::max(10.0f, width));
+    const float py = pos.y + RandRange(-18.0f, 18.0f);
+    const float vy = -RandRange(28.0f, 88.0f);
+    const float vx = RandRange(-18.0f, 18.0f);
 
-    Color sporeColor = (rand() % 2 == 0) ? Color{ 160, 32, 240, 180 } : Color{ 50, 205, 50, 180 };
-    m_particles.push_back({
-        { px, py },
-        { vx, vy },
-        sporeColor,
-        3.0f + (rand() % 4),
-        0.8f + (rand() % 50) / 100.0f,
-        1.2f,
-        true
-    });
+    const Color sporeColor = (GetRandomValue(0, 1) == 0)
+        ? Color{ 165, 55, 245, 165 }
+        : Color{ 60, 215, 95, 165 };
+    const float pLife = RandRange(0.8f, 1.35f);
+
+    PushParticle({ { px, py }, { vx, vy }, sporeColor, RandRange(2.5f, 5.5f), pLife, pLife, true });
 }

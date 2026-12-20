@@ -21,7 +21,10 @@
         {
             "label": "Run Game",
             "type": "shell",
-            "command": "${workspaceFolder}/build/RaylibGame.exe",
+            "command": "${workspaceFolder}/build/CanopySnap",
+            "windows": {
+                "command": "${workspaceFolder}\\build\\CanopySnap.exe"
+            },
             "dependsOn": "CMake: Build",
             "group": {
                 "kind": "test",

@@ -1,12 +1,12 @@
 # Assets Directory
 
-Place your game assets here:
-- **textures/**: PNG/JPG sprite images
-- **audio/**: WAV/OGG sound effects and background music
-- **fonts/**: TTF/OTF custom typography
+Runtime assets loaded by `ResourceManager` (automatically copied next to the compiled executable by CMake):
 
-All contents of this `assets/` directory are automatically copied to the build output directory by CMake upon compilation.
-
-The generated Gemini sheet in this directory has an opaque checkerboard and grid baked into it, so it is kept as the original source only. Clean, isolated sprites extracted from it are in `textures/`: `collectable_gem.png`, `snap_anchor.png`, `thorn_cluster.png`, and `moss_platform.png`. These are loaded by the resource manager and used for collectibles, glowing snap anchors, thorn hazards, and canopy platforms.
-
-The eight transparent `textures/jungle_tree_0.png` through `textures/jungle_tree_7.png` sprites are used as layered background trees in gameplay. They are drawn behind the level geometry; parallax backgrounds remain unchanged.
+- **`textures/player.png`** — Macaque character spritesheet (idle, run, jump, swing, tail-hook, wall-cling rows).
+- **`textures/collectable_gem.png`** — Collectible gem sprite.
+- **`textures/snap_anchor.png`** — Glowing mushroom tail-snap anchor sprite.
+- **`textures/thorn_cluster.png`** — Tileable thorn hazard sprite.
+- **`textures/moss_platform.png`** — Mossy canopy platform cap texture.
+- **`textures/jungle_hanging_vines.png`** — Canopy overhang hanging vine art.
+- **`textures/jungle_tree_0.png` .. `jungle_tree_7.png`** — Layered background jungle trees.
+- **`stringstar fields/background_0.png` .. `background_2.png`** — Pixel-art parallax sky and horizon layers (attribution in `!readme!.txt`).

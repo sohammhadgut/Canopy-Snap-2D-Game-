@@ -15,18 +15,22 @@ public:
     void Draw() override;
     void DrawDebug() const override;
 
+    void Reset();
+
     bool IsInRange(Vector2 playerCenter) const;
     Vector2 GetCenter() const { return m_position; }
     float GetRadius() const { return m_radius; }
     AnchorType GetAnchorType() const { return m_anchorType; }
     bool IsFragile() const { return m_fragile; }
+    void SetRequired(bool required) { m_required = required; }
+    bool IsRequired() const { return m_required; }
     void SetMovingPath(Vector2 endPosition, float speed);
 
     void SetHighlighted(bool highlighted) { m_isHighlighted = highlighted; }
     bool IsHighlighted() const { return m_isHighlighted; }
 
     void TriggerSnap();
-    bool CanSnap() const { return m_cooldownTimer <= 0.0f; }
+    bool CanSnap() const { return m_active && m_cooldownTimer <= 0.0f; }
 
 private:
     AnchorType m_anchorType;
@@ -35,6 +39,7 @@ private:
     float m_cooldownTimer;
     float m_pulseTimer;
     bool m_fragile;
+    bool m_required;
     Vector2 m_startPos;
     Vector2 m_endPos;
     float m_moveSpeed;

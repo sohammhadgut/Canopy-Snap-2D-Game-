@@ -15,6 +15,9 @@ public:
     void Draw() override;
     void DrawDebug() const override;
 
+    void Reset();
+    void TriggerHitShake();
+
     bool IsBroken() const { return m_isBroken; }
     void Break();
 

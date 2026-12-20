@@ -16,6 +16,8 @@ public:
     void Draw() override;
     void DrawDebug() const override;
 
+    void Reset();
+
     HazardType GetHazardType() const { return m_hazardType; }
     bool IsMoving() const { return m_moveSpeed > 0.0f; }
     void SetDropTrigger(float triggerY, float resetY, float fallSpeed, float climbSpeedThreshold);

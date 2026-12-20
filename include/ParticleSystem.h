@@ -30,5 +30,8 @@ public:
 
 private:
     ParticleSystem();
+    void PushParticle(const Particle& p);
+
+    static constexpr std::size_t MAX_PARTICLES = 1200;
     std::vector<Particle> m_particles;
 };

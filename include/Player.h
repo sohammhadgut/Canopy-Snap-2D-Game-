@@ -9,7 +9,7 @@ class AnchorNode;
 
 class Player : public Entity {
 public:
-    Player(Vector2 position);
+    explicit Player(Vector2 position);
 
     void HandleInput(float dt, const std::vector<Vine*>& vines, const std::vector<AnchorNode*>& anchorNodes);
     void Update(float dt) override;
@@ -22,10 +22,12 @@ public:
     float GetSpeed() const;
     bool IsPouncing() const { return m_state == PlayerMovementState::POUNCING; }
     bool IsFacingRight() const { return m_facingRight; }
+    bool IsTailSnapGraceActive() const { return m_tailSnapGraceTimer > 0.0f; }
     const AnchorNode* GetTargetAnchorNode() const { return m_targetAnchorNode; }
 
-    // Resets
+    // Resets & Notifications
     void Reset(Vector2 spawnPos);
+    void CancelPounce();
 
     // Actions
     bool TryGrabVine(const std::vector<Vine*>& vines);
@@ -48,6 +50,7 @@ private:
 
     // Brachiation (Vines)
     Vine* m_currentVine;
+    float m_vineGrabCooldown;
 
     // Tail Pivot (Anchor Nodes)
     AnchorNode* m_tailNode;
@@ -57,12 +60,12 @@ private:
     float m_tailRadius;
     float m_tailTimer;
     float m_tailMaxDuration;
+    float m_tailSnapGraceTimer;
 
     // Wall Pounce & Kinetic Meter
-    float m_pounceMeter;       // 0.0 to 100.0
-    float m_pounceTimer;       // Active duration of pounce smash
+    float m_pounceMeter;
+    float m_pounceTimer;
     Vector2 m_pounceDirection;
-    float m_wallClingTimer;
 
     // Jump / Fluidity
     float m_coyoteTime;
@@ -70,13 +73,14 @@ private:
     float m_jumpBufferTime;
     float m_jumpBufferTimer;
 
-    // Visuals & Animations
+    // Visuals, Feedback & Animations
     bool m_facingRight;
     float m_sweetSpotFeedbackTimer;
-    Vector2 m_tailTipPosition;
-    float m_tailWhipAnim;
+    float m_fragileFeedbackTimer;
+    float m_squashX;
+    float m_squashY;
 
-    // Spritesheet Animations from assets
+    // Spritesheet Animations
     Animation m_animIdle;
     Animation m_animRun;
     Animation m_animJump;
@@ -86,5 +90,5 @@ private:
     Animation* m_currentAnim;
 
     void UpdateAnimations(float dt);
-    void UpdateTailPhysics(float dt);
+    void ApplySquash(float sx, float sy);
 };

@@ -3,18 +3,19 @@
 #include "Vine.h"
 #include "AnchorNode.h"
 #include "ParticleSystem.h"
-#include <cmath>
 #include <algorithm>
+#include <cmath>
 
 Player::Player(Vector2 position)
     : Entity(position, { 26.0f, 32.0f }, EntityType::PLAYER),
       m_state(PlayerMovementState::AIRBORNE),
-      m_moveSpeed(280.0f),
-      m_acceleration(1600.0f),
-      m_deceleration(1400.0f),
-      m_airControl(0.85f),
-      m_jumpForce(-440.0f),
+      m_moveSpeed(290.0f),
+      m_acceleration(1650.0f),
+      m_deceleration(1450.0f),
+      m_airControl(0.88f),
+      m_jumpForce(-450.0f),
       m_currentVine(nullptr),
+      m_vineGrabCooldown(0.0f),
       m_tailNode(nullptr),
       m_targetAnchorNode(nullptr),
       m_tailAngle(0.0f),
@@ -22,37 +23,36 @@ Player::Player(Vector2 position)
       m_tailRadius(80.0f),
       m_tailTimer(0.0f),
       m_tailMaxDuration(0.22f),
+      m_tailSnapGraceTimer(0.0f),
       m_pounceMeter(30.0f),
       m_pounceTimer(0.0f),
       m_pounceDirection({ 1.0f, 0.0f }),
-      m_wallClingTimer(0.0f),
       m_coyoteTime(0.12f),
       m_coyoteTimer(0.0f),
       m_jumpBufferTime(0.12f),
       m_jumpBufferTimer(0.0f),
       m_facingRight(true),
       m_sweetSpotFeedbackTimer(0.0f),
-      m_tailTipPosition(position),
-      m_tailWhipAnim(0.0f),
+      m_fragileFeedbackTimer(0.0f),
+      m_squashX(1.0f),
+      m_squashY(1.0f),
       m_currentAnim(nullptr) {
 
-    // Retrieve master character spritesheet (7 cols x 6 rows of 128x192 cells)
     Texture2D& playerTex = ResourceManager::GetInstance().GetTexture("player");
 
-    // Row 0: Idle (5 frames, 7 fps)
     m_animIdle      = Animation(&playerTex, 5,  7.0f, 0, 0, 128, 192, true);
-    // Row 1: Run (7 frames, 12 fps)
     m_animRun       = Animation(&playerTex, 7, 12.0f, 0, 1, 128, 192, true);
-    // Row 2: Jump (7 frames, 10 fps)
     m_animJump      = Animation(&playerTex, 7, 10.0f, 0, 2, 128, 192, false);
-    // Row 3: Swing Brachiation (7 frames, 12 fps)
     m_animSwing     = Animation(&playerTex, 7, 12.0f, 0, 3, 128, 192, true);
-    // Row 4: Tail Hook Pivot (7 frames, 14 fps)
     m_animTailHook  = Animation(&playerTex, 7, 14.0f, 0, 4, 128, 192, true);
-    // Row 5: Wall Cling (6 frames, 8 fps)
     m_animWallCling = Animation(&playerTex, 6,  8.0f, 0, 5, 128, 192, true);
 
     m_currentAnim = &m_animIdle;
+}
+
+void Player::ApplySquash(float sx, float sy) {
+    m_squashX = sx;
+    m_squashY = sy;
 }
 
 void Player::Reset(Vector2 spawnPos) {
@@ -65,10 +65,26 @@ void Player::Reset(Vector2 spawnPos) {
     m_state = PlayerMovementState::AIRBORNE;
     m_pounceTimer = 0.0f;
     m_pounceMeter = 30.0f;
+    m_vineGrabCooldown = 0.0f;
     m_tailNode = nullptr;
     m_targetAnchorNode = nullptr;
+    m_tailSnapGraceTimer = 0.0f;
+    m_coyoteTimer = 0.0f;
+    m_jumpBufferTimer = 0.0f;
+    m_sweetSpotFeedbackTimer = 0.0f;
+    m_fragileFeedbackTimer = 0.0f;
+    m_squashX = 1.0f;
+    m_squashY = 1.0f;
     m_isGrounded = false;
     m_wasGrounded = false;
+    m_facingRight = true;
+}
+
+void Player::CancelPounce() {
+    if (m_state == PlayerMovementState::POUNCING) {
+        m_pounceTimer = 0.0f;
+        m_state = PlayerMovementState::AIRBORNE;
+    }
 }
 
 float Player::GetSpeed() const {
@@ -76,15 +92,18 @@ float Player::GetSpeed() const {
 }
 
 bool Player::TryGrabVine(const std::vector<Vine*>& vines) {
-    Vector2 center = { m_position.x + m_size.x * 0.5f, m_position.y + m_size.y * 0.5f };
+    if (m_vineGrabCooldown > 0.0f) return false;
+
+    const Vector2 center = { m_position.x + m_size.x * 0.5f, m_position.y + m_size.y * 0.5f };
 
     for (auto* vine : vines) {
         if (!vine || !vine->IsActive()) continue;
 
-        if (vine->CanGrab(center, 44.0f)) {
+        if (vine->CanGrab(center, 52.0f)) {
             m_currentVine = vine;
             m_currentVine->AttachPlayer(m_velocity);
             m_state = PlayerMovementState::BRACHIATING;
+            ApplySquash(0.86f, 1.16f);
             ParticleSystem::GetInstance().EmitBurst(center, 10, Color{ 46, 204, 113, 255 }, 60.0f, 180.0f, 0.25f);
             return true;
         }
@@ -99,21 +118,23 @@ void Player::ReleaseVine() {
     m_velocity = m_currentVine->CalculateReleaseVelocity(&sweetSpot);
     m_currentVine->DetachPlayer();
     m_currentVine = nullptr;
+    m_vineGrabCooldown = 0.18f;
     m_state = PlayerMovementState::AIRBORNE;
 
-    Vector2 center = { m_position.x + m_size.x * 0.5f, m_position.y + m_size.y * 0.5f };
-
+    const Vector2 center = { m_position.x + m_size.x * 0.5f, m_position.y + m_size.y * 0.5f };
     if (sweetSpot) {
-        m_sweetSpotFeedbackTimer = 0.4f;
+        m_sweetSpotFeedbackTimer = 0.55f;
         m_pounceMeter = std::min(100.0f, m_pounceMeter + 25.0f);
+        ApplySquash(0.80f, 1.24f);
         ParticleSystem::GetInstance().EmitBurst(center, 22, Color{ 255, 215, 0, 255 }, 120.0f, 340.0f, 0.4f);
     } else {
+        ApplySquash(0.90f, 1.12f);
         ParticleSystem::GetInstance().EmitBurst(center, 8, Color{ 200, 240, 200, 200 }, 60.0f, 180.0f, 0.2f);
     }
 }
 
 bool Player::TryTailSnap(const std::vector<AnchorNode*>& anchorNodes) {
-    Vector2 center = { m_position.x + m_size.x * 0.5f, m_position.y + m_size.y * 0.5f };
+    const Vector2 center = { m_position.x + m_size.x * 0.5f, m_position.y + m_size.y * 0.5f };
 
     AnchorNode* bestNode = nullptr;
     float bestDistSq = 1e9f;
@@ -122,9 +143,9 @@ bool Player::TryTailSnap(const std::vector<AnchorNode*>& anchorNodes) {
         if (!node || !node->IsActive() || !node->CanSnap()) continue;
 
         if (node->IsInRange(center)) {
-            float dx = center.x - node->GetCenter().x;
-            float dy = center.y - node->GetCenter().y;
-            float distSq = dx * dx + dy * dy;
+            const float dx = center.x - node->GetCenter().x;
+            const float dy = center.y - node->GetCenter().y;
+            const float distSq = dx * dx + dy * dy;
             if (distSq < bestDistSq) {
                 bestDistSq = distSq;
                 bestNode = node;
@@ -134,38 +155,38 @@ bool Player::TryTailSnap(const std::vector<AnchorNode*>& anchorNodes) {
 
     if (!bestNode) return false;
 
-    // Release current vine if any
     if (m_currentVine) {
         m_currentVine->DetachPlayer();
         m_currentVine = nullptr;
+        m_vineGrabCooldown = 0.14f;
     }
 
     m_tailNode = bestNode;
+    const bool isFragile = m_tailNode->IsFragile();
     m_tailNode->TriggerSnap();
 
-    Vector2 nodePos = m_tailNode->GetCenter();
-    Vector2 rel = Vector2Subtract(center, nodePos);
+    const Vector2 nodePos = m_tailNode->GetCenter();
+    const Vector2 rel = Vector2Subtract(center, nodePos);
     m_tailRadius = std::clamp(Vector2Length(rel), 45.0f, 130.0f);
     m_tailAngle = std::atan2(rel.y, rel.x);
 
-    // Maintain momentum: determine angular velocity from incoming linear speed
-    float speed = std::max(GetSpeed(), 520.0f);
-
-    // Cross product (rel x vel) determines rotation direction:
-    float cross = rel.x * m_velocity.y - rel.y * m_velocity.x;
-    float rotDir = (cross >= 0.0f) ? 1.0f : -1.0f;
+    const float speed = std::max(GetSpeed(), 520.0f);
+    const float cross = rel.x * m_velocity.y - rel.y * m_velocity.x;
+    const float rotDir = (cross >= 0.0f) ? 1.0f : -1.0f;
 
     m_tailAngularVelocity = rotDir * (speed / m_tailRadius);
     m_tailTimer = 0.0f;
-    m_tailMaxDuration = 0.22f; // Snappy whip arc
-    if (m_tailNode->IsFragile()) {
+    m_tailMaxDuration = 0.22f;
+    if (isFragile) {
         m_tailAngularVelocity = 0.0f;
         m_tailMaxDuration = 0.03f;
+        m_fragileFeedbackTimer = 0.65f;
+        ApplySquash(1.25f, 0.78f);
+    } else {
+        ApplySquash(0.84f, 1.18f);
     }
 
     m_state = PlayerMovementState::TAIL_PIVOTING;
-
-    // Visual snap line
     ParticleSystem::GetInstance().EmitTailSnap(center, nodePos);
     return true;
 }
@@ -173,31 +194,30 @@ bool Player::TryTailSnap(const std::vector<AnchorNode*>& anchorNodes) {
 void Player::ReleaseTailSnap() {
     if (!m_tailNode) return;
 
-    // Compute launch vector perpendicular to radius
-    float speed = std::abs(m_tailAngularVelocity * m_tailRadius) * 1.15f; // 15% momentum kick
-    float launchAngle = m_tailAngle + ((m_tailAngularVelocity > 0.0f) ? (PI * 0.5f) : (-PI * 0.5f));
+    const float speed = std::abs(m_tailAngularVelocity * m_tailRadius) * 1.15f;
+    const float launchAngle = m_tailAngle + ((m_tailAngularVelocity > 0.0f) ? (PI * 0.5f) : (-PI * 0.5f));
 
     m_velocity = {
         std::cos(launchAngle) * speed,
         std::sin(launchAngle) * speed
     };
 
-    Vector2 center = { m_position.x + m_size.x * 0.5f, m_position.y + m_size.y * 0.5f };
-    ParticleSystem::GetInstance().EmitBurst(center, 18, Color{ 0, 255, 230, 255 }, 120.0f, 320.0f, 0.35f);
+    const Vector2 center = { m_position.x + m_size.x * 0.5f, m_position.y + m_size.y * 0.5f };
+    if (speed > 1.0f) {
+        ParticleSystem::GetInstance().EmitBurst(center, 18, Color{ 0, 255, 230, 255 }, 120.0f, 320.0f, 0.35f);
+        m_pounceMeter = std::min(100.0f, m_pounceMeter + 20.0f);
+        m_tailSnapGraceTimer = 0.16f;
+        ApplySquash(0.82f, 1.22f);
+    }
 
-    m_pounceMeter = std::min(100.0f, m_pounceMeter + 20.0f);
     m_tailNode = nullptr;
     m_state = PlayerMovementState::AIRBORNE;
 }
 
 bool Player::TryPounce() {
-    // Requires at least 25% meter
     if (m_pounceMeter < 25.0f) return false;
-
-    // Deduct cost
     m_pounceMeter -= 25.0f;
 
-    // Direction based on user input or velocity or facing
     Vector2 dir = { 0.0f, 0.0f };
     if (IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D)) dir.x += 1.0f;
     if (IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A))  dir.x -= 1.0f;
@@ -211,36 +231,38 @@ bool Player::TryPounce() {
 
     m_pounceDirection = dir;
     m_pounceTimer = 0.24f;
-    m_velocity = Vector2Scale(dir, 850.0f); // High-speed kinetic burst
+    m_velocity = Vector2Scale(dir, 850.0f);
 
     if (m_currentVine) {
         m_currentVine->DetachPlayer();
         m_currentVine = nullptr;
+        m_vineGrabCooldown = 0.18f;
     }
     if (m_tailNode) {
         m_tailNode = nullptr;
     }
 
     m_state = PlayerMovementState::POUNCING;
+    ApplySquash(1.28f, 0.76f);
 
-    Vector2 center = { m_position.x + m_size.x * 0.5f, m_position.y + m_size.y * 0.5f };
+    const Vector2 center = { m_position.x + m_size.x * 0.5f, m_position.y + m_size.y * 0.5f };
     ParticleSystem::GetInstance().EmitBurst(center, 24, Color{ 255, 140, 0, 255 }, 150.0f, 400.0f, 0.4f);
     return true;
 }
 
 void Player::HandleInput(float dt, const std::vector<Vine*>& vines, const std::vector<AnchorNode*>& anchorNodes) {
+    const Vector2 center = { m_position.x + m_size.x * 0.5f, m_position.y + m_size.y * 0.5f };
+
     // Update nearest anchor highlight
-    Vector2 center = { m_position.x + m_size.x * 0.5f, m_position.y + m_size.y * 0.5f };
     m_targetAnchorNode = nullptr;
     float bestDistSq = 1e9f;
-
     for (auto* node : anchorNodes) {
         if (!node || !node->IsActive()) continue;
         node->SetHighlighted(false);
         if (node->IsInRange(center) && node->CanSnap()) {
-            float dx = center.x - node->GetCenter().x;
-            float dy = center.y - node->GetCenter().y;
-            float dsq = dx * dx + dy * dy;
+            const float dx = center.x - node->GetCenter().x;
+            const float dy = center.y - node->GetCenter().y;
+            const float dsq = dx * dx + dy * dy;
             if (dsq < bestDistSq) {
                 bestDistSq = dsq;
                 m_targetAnchorNode = node;
@@ -249,6 +271,14 @@ void Player::HandleInput(float dt, const std::vector<Vine*>& vines, const std::v
     }
     if (m_targetAnchorNode) {
         m_targetAnchorNode->SetHighlighted(true);
+    }
+
+    // Update vine grab candidate ring for visual affordance
+    for (auto* vine : vines) {
+        if (!vine || !vine->IsActive()) continue;
+        vine->SetGrabCandidate(m_state != PlayerMovementState::BRACHIATING &&
+                               m_vineGrabCooldown <= 0.0f &&
+                               vine->CanGrab(center, 52.0f));
     }
 
     // 1. BRACHIATING STATE
@@ -264,12 +294,17 @@ void Player::HandleInput(float dt, const std::vector<Vine*>& vines, const std::v
             m_currentVine->ApplyPumpTorque(pumpInput, dt);
         }
 
-        // Release vine on key release
-        if (IsKeyReleased(KEY_SPACE) || IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
+        // Only detach when neither swing hold input is held
+        if (!IsKeyDown(KEY_SPACE) && !IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
             ReleaseVine();
+            return;
         }
 
-        // Can also trigger pounce directly from swing
+        if (IsKeyPressed(KEY_E) || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) || IsKeyPressed(KEY_LEFT_SHIFT)) {
+            TryTailSnap(anchorNodes);
+            return;
+        }
+
         if (IsKeyPressed(KEY_Q) || IsKeyPressed(KEY_F) || IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE)) {
             TryPounce();
         }
@@ -281,12 +316,12 @@ void Player::HandleInput(float dt, const std::vector<Vine*>& vines, const std::v
         m_tailTimer += dt;
         m_tailAngle += m_tailAngularVelocity * dt;
 
-        // Visual tail whip particles
-        Vector2 curPos = { m_position.x + m_size.x * 0.5f, m_position.y + m_size.y * 0.5f };
-        ParticleSystem::GetInstance().EmitTrail(curPos, m_velocity, Color{ 0, 255, 230, 220 }, 5.0f, 0.2f);
+        ParticleSystem::GetInstance().EmitTrail(center, m_velocity, Color{ 0, 255, 230, 220 }, 5.0f, 0.2f);
 
-        // Whip completed or player released snap
-        if (m_tailTimer >= m_tailMaxDuration || IsKeyReleased(KEY_E) || IsMouseButtonReleased(MOUSE_BUTTON_RIGHT) || IsKeyReleased(KEY_LEFT_SHIFT)) {
+        if (m_tailTimer >= m_tailMaxDuration ||
+            IsKeyReleased(KEY_E) ||
+            IsMouseButtonReleased(MOUSE_BUTTON_RIGHT) ||
+            IsKeyReleased(KEY_LEFT_SHIFT)) {
             ReleaseTailSnap();
         }
         return;
@@ -297,9 +332,7 @@ void Player::HandleInput(float dt, const std::vector<Vine*>& vines, const std::v
         m_pounceTimer -= dt;
         m_velocity = Vector2Scale(m_pounceDirection, 850.0f);
 
-        // Ghost streak particles
-        Vector2 curPos = { m_position.x + m_size.x * 0.5f, m_position.y + m_size.y * 0.5f };
-        ParticleSystem::GetInstance().EmitTrail(curPos, m_velocity, Color{ 255, 140, 0, 240 }, 6.0f, 0.25f);
+        ParticleSystem::GetInstance().EmitTrail(center, m_velocity, Color{ 255, 140, 0, 240 }, 6.0f, 0.25f);
 
         if (m_pounceTimer <= 0.0f) {
             m_state = PlayerMovementState::AIRBORNE;
@@ -328,44 +361,46 @@ void Player::HandleInput(float dt, const std::vector<Vine*>& vines, const std::v
     if (moveInput > 0.0f) m_facingRight = true;
     else if (moveInput < 0.0f) m_facingRight = false;
 
-    // Check Wall Cling on vertical bark
+    // Wall cling & buffered wall jump
     if (!m_isGrounded && (m_isWallLeft || m_isWallRight)) {
         m_state = PlayerMovementState::WALL_SLIDING;
-        // Damp vertical fall speed along bark
-        if (m_velocity.y > 60.0f) {
-            m_velocity.y = 60.0f;
+        if (m_velocity.y > 65.0f) {
+            m_velocity.y = 65.0f;
         }
 
-        // Wall Jump
-        if (jumpPressed) {
-            float wallDir = m_isWallLeft ? 1.0f : -1.0f;
+        if (m_jumpBufferTimer > 0.0f) {
+            const float wallDir = m_isWallLeft ? 1.0f : -1.0f;
             m_velocity.x = wallDir * 380.0f;
-            m_velocity.y = m_jumpForce * 0.95f;
+            m_velocity.y = m_jumpForce * 0.96f;
             m_facingRight = (wallDir > 0.0f);
             m_state = PlayerMovementState::AIRBORNE;
             m_jumpBufferTimer = 0.0f;
             m_coyoteTimer = 0.0f;
+            ApplySquash(0.82f, 1.22f);
             ParticleSystem::GetInstance().EmitBurst(center, 12, Color{ 180, 130, 80, 255 }, 80.0f, 220.0f, 0.3f);
         }
     } else if (m_state == PlayerMovementState::WALL_SLIDING) {
         m_state = PlayerMovementState::AIRBORNE;
     }
 
+    // Ground / coyote jump
     if (m_jumpBufferTimer > 0.0f && (m_isGrounded || m_coyoteTimer > 0.0f)) {
         m_velocity.y = m_jumpForce;
         m_isGrounded = false;
         m_coyoteTimer = 0.0f;
         m_jumpBufferTimer = 0.0f;
         m_state = PlayerMovementState::AIRBORNE;
-        ParticleSystem::GetInstance().EmitBurst(center, 10, Color{ 180, 220, 255, 230 }, 60.0f, 160.0f, 0.25f);
+        ApplySquash(0.80f, 1.24f);
+        ParticleSystem::GetInstance().EmitBurst(
+            { center.x, m_position.y + m_size.y }, 10, Color{ 195, 225, 200, 215 }, 50.0f, 145.0f, 0.25f);
     }
 
-    // Horizontal Movement
-    float currentAccel = m_isGrounded ? m_acceleration : (m_acceleration * m_airControl);
-    float currentDecel = m_isGrounded ? m_deceleration : (m_deceleration * m_airControl);
+    // Horizontal acceleration & friction
+    const float currentAccel = m_isGrounded ? m_acceleration : (m_acceleration * m_airControl);
+    const float currentDecel = m_isGrounded ? m_deceleration : (m_deceleration * m_airControl);
 
     if (moveInput != 0.0f) {
-        float targetSpeed = moveInput * m_moveSpeed;
+        const float targetSpeed = moveInput * m_moveSpeed;
         if (m_velocity.x < targetSpeed) {
             m_velocity.x = std::min(m_velocity.x + currentAccel * dt, targetSpeed);
         } else if (m_velocity.x > targetSpeed) {
@@ -379,66 +414,74 @@ void Player::HandleInput(float dt, const std::vector<Vine*>& vines, const std::v
         }
     }
 
-    // Grab Vine with Space or Left Mouse Click
+    // Grab vine when holding Space (after jump press frame) or Left Mouse Button
     if ((IsKeyDown(KEY_SPACE) && !jumpPressed) || IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
         TryGrabVine(vines);
     }
 
-    // Tail Snap with Right Mouse or E or Left Shift
     if (IsKeyPressed(KEY_E) || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) || IsKeyPressed(KEY_LEFT_SHIFT)) {
         TryTailSnap(anchorNodes);
     }
 
-    // Pounce cash-in
     if (IsKeyPressed(KEY_Q) || IsKeyPressed(KEY_F) || IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE)) {
         TryPounce();
     }
 }
 
 void Player::Update(float dt) {
-    if (m_sweetSpotFeedbackTimer > 0.0f) {
-        m_sweetSpotFeedbackTimer -= dt;
+    m_sweetSpotFeedbackTimer = std::max(0.0f, m_sweetSpotFeedbackTimer - dt);
+    m_fragileFeedbackTimer = std::max(0.0f, m_fragileFeedbackTimer - dt);
+    m_vineGrabCooldown = std::max(0.0f, m_vineGrabCooldown - dt);
+    m_tailSnapGraceTimer = std::max(0.0f, m_tailSnapGraceTimer - dt);
+
+    // Smooth squash & stretch recovery
+    const float recover = ExpLerpFactor(14.0f, dt);
+    m_squashX += (1.0f - m_squashX) * recover;
+    m_squashY += (1.0f - m_squashY) * recover;
+
+    // Landing impact puff & squash
+    if (m_isGrounded && !m_wasGrounded) {
+        ApplySquash(1.22f, 0.80f);
+        ParticleSystem::GetInstance().EmitBurst(
+            { m_position.x + m_size.x * 0.5f, m_position.y + m_size.y },
+            8, Color{ 190, 210, 175, 190 }, 35.0f, 110.0f, 0.22f
+        );
     }
 
-    // 1. BRACHIATING: Follow vine tip
+    // 1. BRACHIATING
     if (m_state == PlayerMovementState::BRACHIATING && m_currentVine) {
-        Vector2 tip = m_currentVine->GetTipPosition();
+        const Vector2 tip = m_currentVine->GetTipPosition();
         m_position = { tip.x - m_size.x * 0.5f, tip.y };
-        float vTangent = m_currentVine->GetAngularVelocity() * m_currentVine->GetLength();
+        const float vTangent = m_currentVine->GetAngularVelocity() * m_currentVine->GetLength();
         m_velocity = {
             std::cos(m_currentVine->GetAngle()) * vTangent,
             -std::sin(m_currentVine->GetAngle()) * vTangent
         };
 
-        // Charge pounce meter while swinging fast
-        float speed = std::abs(vTangent);
-        if (speed > 350.0f) {
+        if (std::abs(vTangent) > 350.0f) {
             m_pounceMeter = std::min(100.0f, m_pounceMeter + dt * 35.0f);
         }
     }
-    // 2. TAIL PIVOTING: Follow anchor orbital arc
+    // 2. TAIL PIVOTING
     else if (m_state == PlayerMovementState::TAIL_PIVOTING && m_tailNode) {
-        Vector2 nPos = m_tailNode->GetCenter();
+        const Vector2 nPos = m_tailNode->GetCenter();
         m_position = {
             nPos.x + std::cos(m_tailAngle) * m_tailRadius - m_size.x * 0.5f,
             nPos.y + std::sin(m_tailAngle) * m_tailRadius - m_size.y * 0.5f
         };
-        float speed = std::abs(m_tailAngularVelocity * m_tailRadius);
-        float tangAngle = m_tailAngle + ((m_tailAngularVelocity > 0.0f) ? (PI * 0.5f) : (-PI * 0.5f));
+        const float speed = std::abs(m_tailAngularVelocity * m_tailRadius);
+        const float tangAngle = m_tailAngle + ((m_tailAngularVelocity > 0.0f) ? (PI * 0.5f) : (-PI * 0.5f));
         m_velocity = { std::cos(tangAngle) * speed, std::sin(tangAngle) * speed };
     }
     // 3. AIRBORNE / POUNCING
     else {
-        float speed = GetSpeed();
-        if (speed > 420.0f) {
+        if (GetSpeed() > 420.0f) {
             m_pounceMeter = std::min(100.0f, m_pounceMeter + dt * 25.0f);
-            // Speed trail
-            Vector2 curCenter = { m_position.x + m_size.x * 0.5f, m_position.y + m_size.y * 0.5f };
+            const Vector2 curCenter = { m_position.x + m_size.x * 0.5f, m_position.y + m_size.y * 0.5f };
             ParticleSystem::GetInstance().EmitTrail(curCenter, m_velocity, Color{ 0, 200, 255, 180 }, 4.0f, 0.2f);
         }
     }
 
-    UpdateTailPhysics(dt);
     UpdateAnimations(dt);
 }
 
@@ -446,11 +489,9 @@ void Player::UpdateAnimations(float dt) {
     if (m_state == PlayerMovementState::BRACHIATING) {
         m_currentAnim = &m_animSwing;
         if (m_currentVine) {
-            // Map the vine pendulum swing angle (-1.2 rad to +1.2 rad) to frame 0..6
-            float angle = m_currentVine->GetAngle();
-            float norm = (angle + 1.2f) / 2.4f;
-            int frame = std::clamp(static_cast<int>(norm * 7.0f), 0, 6);
-            m_animSwing.SetCurrentFrame(frame);
+            const float angle = m_currentVine->GetAngle();
+            const float norm = (angle + 1.2f) / 2.4f;
+            m_animSwing.SetCurrentFrame(std::clamp(static_cast<int>(norm * 7.0f), 0, 6));
         } else {
             m_animSwing.Update(dt);
         }
@@ -462,23 +503,20 @@ void Player::UpdateAnimations(float dt) {
         m_animWallCling.Update(dt);
     } else if (m_state == PlayerMovementState::POUNCING) {
         m_currentAnim = &m_animJump;
-        m_animJump.SetCurrentFrame(3); // Aerodynamic mid-air leap pose
+        m_animJump.SetCurrentFrame(3);
     } else if (!m_isGrounded) {
         m_currentAnim = &m_animJump;
-        // Map jump frame to vertical velocity
         if (m_velocity.y < -180.0f) {
-            m_animJump.SetCurrentFrame(1); // Ascending rocket
+            m_animJump.SetCurrentFrame(1);
         } else if (m_velocity.y < 80.0f) {
-            m_animJump.SetCurrentFrame(3); // Apex
+            m_animJump.SetCurrentFrame(3);
         } else {
-            m_animJump.SetCurrentFrame(5); // Falling
+            m_animJump.SetCurrentFrame(5);
         }
     } else {
-        // Grounded
         if (std::abs(m_velocity.x) > 15.0f) {
             m_currentAnim = &m_animRun;
-            float runFps = std::clamp(std::abs(m_velocity.x) * 0.05f, 6.0f, 18.0f);
-            m_animRun.SetFrameSpeed(runFps);
+            m_animRun.SetFrameSpeed(std::clamp(std::abs(m_velocity.x) * 0.05f, 6.0f, 18.0f));
             m_animRun.Update(dt);
         } else {
             m_currentAnim = &m_animIdle;
@@ -487,69 +525,71 @@ void Player::UpdateAnimations(float dt) {
     }
 }
 
-void Player::UpdateTailPhysics(float dt) {
-    Vector2 hipPos = { m_position.x + (m_facingRight ? 4.0f : m_size.x - 4.0f), m_position.y + 20.0f };
-
-    if (m_state == PlayerMovementState::TAIL_PIVOTING && m_tailNode) {
-        m_tailTipPosition = m_tailNode->GetCenter();
-    } else {
-        // Natural prehensile tail trailing
-        Vector2 targetTip = {
-            hipPos.x + (m_facingRight ? -16.0f : 16.0f) - m_velocity.x * 0.03f,
-            hipPos.y - 8.0f - m_velocity.y * 0.03f
-        };
-        m_tailTipPosition.x += (targetTip.x - m_tailTipPosition.x) * 12.0f * dt;
-        m_tailTipPosition.y += (targetTip.y - m_tailTipPosition.y) * 12.0f * dt;
-    }
-}
-
 void Player::Draw() {
-    Vector2 center = { m_position.x + m_size.x * 0.5f, m_position.y + m_size.y * 0.5f };
-    const float scale = 0.42f;
-    const float spriteW = 128.0f * scale;
-    const float spriteH = 192.0f * scale;
+    const Vector2 center = { m_position.x + m_size.x * 0.5f, m_position.y + m_size.y * 0.5f };
+    constexpr float scale = 0.42f;
+    const float spriteW = 128.0f * scale * m_squashX;
+    const float spriteH = 192.0f * scale * m_squashY;
 
-    float drawX = center.x - (64.0f * scale);
-    float drawY = (m_position.y + m_size.y) - (175.0f * scale);
+    // Preview dotted tether toward in-range tail-snap anchor
+    if (m_targetAnchorNode && m_state != PlayerMovementState::TAIL_PIVOTING) {
+        const Vector2 target = m_targetAnchorNode->GetCenter();
+        constexpr int dots = 8;
+        const Color dotCol = m_targetAnchorNode->IsFragile()
+            ? Color{ 255, 165, 110, 120 }
+            : Color{ 0, 255, 230, 120 };
+        for (int i = 1; i < dots; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(dots);
+            const Vector2 pt = Vector2Lerp(center, target, t);
+            DrawCircleV(pt, 2.0f, dotCol);
+        }
+    }
+
+    // Active tail-snap cyan tether whip
+    if (m_state == PlayerMovementState::TAIL_PIVOTING && m_tailNode) {
+        const Vector2 hipPos = { m_position.x + (m_facingRight ? 4.0f : m_size.x - 4.0f), m_position.y + 16.0f };
+        const Vector2 nodeCenter = m_tailNode->GetCenter();
+        DrawLineEx(hipPos, nodeCenter, 5.0f, Color{ 0, 255, 230, 140 });
+        DrawLineEx(hipPos, nodeCenter, 2.5f, WHITE);
+    }
+
+    float drawX = center.x - spriteW * 0.5f;
+    float drawY = (m_position.y + m_size.y) - spriteH * (175.0f / 192.0f);
     bool flipX = !m_facingRight;
 
-    // Tail snap cyan tether whip
-    if (m_state == PlayerMovementState::TAIL_PIVOTING && m_tailNode) {
-        Vector2 hipPos = { m_position.x + (m_facingRight ? 4.0f : m_size.x - 4.0f), m_position.y + 16.0f };
-        Vector2 nodeCenter = m_tailNode->GetCenter();
-        DrawLineEx(hipPos, nodeCenter, 4.0f, Color{ 0, 255, 230, 255 });
-        DrawLineEx(hipPos, nodeCenter, 2.0f, WHITE);
-    }
-
-    // Special alignment for Brachiation swing
     if (m_state == PlayerMovementState::BRACHIATING && m_currentVine) {
-        Vector2 vineTip = m_currentVine->GetTipPosition();
-        drawX = vineTip.x - (64.0f * scale);
-        drawY = vineTip.y - (14.0f * scale);
-        // Face swing direction
+        const Vector2 vineTip = m_currentVine->GetTipPosition();
+        drawX = vineTip.x - spriteW * 0.5f;
+        drawY = vineTip.y - (14.0f * scale * m_squashY);
         flipX = (m_currentVine->GetAngularVelocity() < 0.0f);
-    }
-    // Alignment for Wall Cling
-    else if (m_state == PlayerMovementState::WALL_SLIDING) {
-        flipX = m_isWallLeft; // cling face to bark
+    } else if (m_state == PlayerMovementState::WALL_SLIDING) {
+        flipX = m_isWallLeft;
     }
 
-    // Dynamic tint based on kinetic state
     Color tint = WHITE;
     if (m_state == PlayerMovementState::POUNCING) {
-        tint = Color{ 255, 160, 40, 255 }; // Blazing pounce aura
+        tint = Color{ 255, 165, 55, 255 };
     } else if (GetSpeed() > 500.0f) {
-        tint = Color{ 210, 245, 255, 255 }; // Kinetic hyper-speed glint
+        tint = Color{ 210, 248, 255, 255 };
     }
 
-    // DRAW THE CHARACTER ANIMATION FROM ASSET SPRITESHEET
     if (m_currentAnim) {
         m_currentAnim->Draw({ drawX, drawY }, { spriteW, spriteH }, flipX, tint);
     }
 
-    // Sweet spot launch prompt flash
     if (m_sweetSpotFeedbackTimer > 0.0f) {
-        DrawText("PERFECT SNAP!", static_cast<int>(center.x - 45), static_cast<int>(m_position.y - 24), 11, Color{ 255, 215, 0, 255 });
+        const char* txt = "PERFECT SNAP!";
+        const int tw = MeasureText(txt, 11);
+        DrawText(txt, static_cast<int>(center.x - tw * 0.5f),
+                 static_cast<int>(m_position.y - 24 - (0.55f - m_sweetSpotFeedbackTimer) * 18.0f),
+                 11, Fade(Color{ 255, 215, 0, 255 }, std::min(1.0f, m_sweetSpotFeedbackTimer * 2.5f)));
+    }
+    if (m_fragileFeedbackTimer > 0.0f) {
+        const char* txt = "FAKE ANCHOR!";
+        const int tw = MeasureText(txt, 11);
+        DrawText(txt, static_cast<int>(center.x - tw * 0.5f),
+                 static_cast<int>(m_position.y - 28 - (0.65f - m_fragileFeedbackTimer) * 14.0f),
+                 11, Fade(Color{ 255, 95, 85, 255 }, std::min(1.0f, m_fragileFeedbackTimer * 2.5f)));
     }
 }
 

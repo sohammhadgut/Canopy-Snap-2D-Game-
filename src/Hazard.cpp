@@ -1,5 +1,6 @@
 #include "Hazard.h"
 #include "ResourceManager.h"
+#include <algorithm>
 #include <cmath>
 
 Hazard::Hazard(Vector2 position, Vector2 size, HazardType type)
@@ -32,6 +33,13 @@ Hazard::Hazard(Vector2 startPos, Vector2 endPos, Vector2 size, float speed)
       m_dropOnFastClimb(false),
       m_isDropping(false) {}
 
+void Hazard::Reset() {
+    m_position = m_startPos;
+    m_movingToEnd = true;
+    m_isDropping = false;
+    Activate();
+}
+
 void Hazard::SetDropTrigger(float triggerY, float resetY, float fallSpeed, float climbSpeedThreshold) {
     m_dropOnFastClimb = true;
     m_dropTriggerY = triggerY;
@@ -60,10 +68,10 @@ void Hazard::Update(float dt) {
     }
     if (m_moveSpeed <= 0.0f) return;
 
-    Vector2 target = m_movingToEnd ? m_endPos : m_startPos;
-    Vector2 delta = Vector2Subtract(target, m_position);
-    float distance = Vector2Length(delta);
-    float step = m_moveSpeed * dt;
+    const Vector2 target = m_movingToEnd ? m_endPos : m_startPos;
+    const Vector2 delta = Vector2Subtract(target, m_position);
+    const float distance = Vector2Length(delta);
+    const float step = m_moveSpeed * dt;
     if (distance <= step) {
         m_position = target;
         m_movingToEnd = !m_movingToEnd;
@@ -73,26 +81,44 @@ void Hazard::Update(float dt) {
 }
 
 void Hazard::Draw() {
-    Rectangle bounds = GetBounds();
+    const Rectangle bounds = GetBounds();
 
     if (m_hazardType == HazardType::THORN_CLUSTER) {
         Texture2D& thorns = ResourceManager::GetInstance().GetTexture("thorn_cluster");
         if (thorns.id != 0) {
-            Rectangle source = { 0.0f, 0.0f, static_cast<float>(thorns.width), static_cast<float>(thorns.height) };
-            const float spriteWidth = 52.0f;
-            const float spriteHeight = 46.0f;
-            for (float x = bounds.x; x < bounds.x + bounds.width; x += spriteWidth - 8.0f) {
-                Rectangle destination = { x, bounds.y + bounds.height - spriteHeight, spriteWidth, spriteHeight };
-                DrawTexturePro(thorns, source, destination, { 0.0f, 0.0f }, 0.0f, WHITE);
+            // Subtle danger base so hitboxes are 100% readable, including tall vertical walls
+            DrawRectangleRec(bounds, Color{ 42, 14, 24, 215 });
+
+            // Tile thorn sprites both horizontally and vertically to cover the full hitbox
+            const float spriteW = 48.0f;
+            const float spriteH = 42.0f;
+            const float stepX = std::max(28.0f, spriteW - 8.0f);
+            const float stepY = std::max(26.0f, spriteH - 8.0f);
+
+            const Color tint = m_dropOnFastClimb
+                ? Color{ 255, static_cast<unsigned char>(210 + std::sin(m_animTimer * 10.0f) * 35.0f), 195, 255 }
+                : WHITE;
+
+            for (float y = bounds.y; y < bounds.y + bounds.height; y += stepY) {
+                const float drawH = std::min(spriteH, bounds.y + bounds.height - y);
+                const float srcH = static_cast<float>(thorns.height) * (drawH / spriteH);
+                for (float x = bounds.x; x < bounds.x + bounds.width; x += stepX) {
+                    const float drawW = std::min(spriteW, bounds.x + bounds.width - x);
+                    const float srcW = static_cast<float>(thorns.width) * (drawW / spriteW);
+                    const Rectangle source = { 0.0f, 0.0f, srcW, srcH };
+                    const Rectangle destination = { x, y, drawW, drawH };
+                    DrawTexturePro(thorns, source, destination, { 0.0f, 0.0f }, 0.0f, tint);
+                }
             }
+            DrawRectangleLinesEx(bounds, 1.0f, Color{ 165, 38, 68, 175 });
         } else {
             DrawRectangleRec(bounds, Color{ 38, 20, 28, 240 });
+            DrawRectangleLinesEx(bounds, 1.5f, Color{ 210, 45, 70, 255 });
         }
     } else {
-        // Spore Vent
         DrawRectangleRec(bounds, Color{ 44, 62, 80, 255 });
-        DrawCircle(static_cast<int>(bounds.x + bounds.width * 0.5f), static_cast<int>(bounds.y + bounds.height * 0.5f),
-                   bounds.height * 0.4f, Color{ 142, 68, 173, 255 });
+        DrawCircleV({ bounds.x + bounds.width * 0.5f, bounds.y + bounds.height * 0.5f },
+                    bounds.height * 0.4f, Color{ 142, 68, 173, 255 });
     }
 }
 

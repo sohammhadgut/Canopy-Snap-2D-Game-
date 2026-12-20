@@ -1,58 +1,78 @@
+# Canopy Snap
 
-# Raylib Game Project
+**Canopy Snap** is a momentum-based 2D jungle platformer built in **C++17** and **Raylib** using clean Object-Oriented Programming principles.
 
-A clean C++ game development starter project using a self-contained prebuilt **Raylib** binary.
+Swing from pendulum vines, tail-snap onto glowing anchors, smash through brittle barriers with kinetic pounces, collect gems, and outrun the rising spore rot across 7 handcrafted canopy levels.
 
-## Canopy Snap
+## Levels
 
-Canopy Snap is a momentum-based jungle platformer. Swing from vines, tail-snap to anchor points, pounce through barriers, collect gems, and escape the rising spore rot. The level menu includes:
+1. **High Roost Run** — Learn vine swinging, momentum transfer, and kinetic pounces.
+2. **Bramble Sprint** — Tighter gaps, sharper turns, and faster pursuing rot.
+3. **Sanctum Gauntlet** — A longer obstacle run to the canopy sanctuary.
+4. **Misdirection Mire** — Watch out for fragile fake anchors and slick, oiled bark.
+5. **Panic Pendulum** — Moving thorn logs paired with risky tail-snap pivot points.
+6. **Sunk Cost Spire** — Vertical climb past falling debris to unlock a hidden golden tail-snap.
+7. **Phantom Branch** — Mist-shrouded platforms reveal on approach and fade after a short timer.
 
-- **High Roost Run**, **Bramble Sprint**, and **Sanctum Gauntlet** for progressively tougher canopy routes.
-- **Misdirection Mire**, with fragile fake anchors and slick bark.
-- **Panic Pendulum**, with moving thorn logs that can be used as risky tail-snap pivots.
-- **Sunk Cost Spire**, a vertical climb through falling debris.
-- **Phantom Branch**, where platforms are revealed as you approach and disappear after two seconds.
+## Controls
 
-Use WASD or the arrow keys to select a level, then Enter, Space, or a mouse click to play. During a level, click **MAIN MENU** in the top-right or press Esc/M to return to level selection.
+| Action | Input |
+| :--- | :--- |
+| Move / Pump swing | `A` / `D` or `Left` / `Right` |
+| Jump / Wall jump | `Space`, `W`, or `Up` |
+| Grab & swing on vine | Hold `Space` or `Left Mouse Button` |
+| Tail-snap to anchor | `E`, `Shift`, or `Right Mouse Button` |
+| Kinetic pounce (uses meter) | `Q`, `F`, or `Middle Mouse Button` |
+| Restart level | `R` |
+| Next level (victory screen) | `Enter` or `N` |
+| Return to menu / Quit | `Esc` or `M` |
+| Toggle hitbox debug overlay | `F1` or `Tab` |
 
-Jump with Space, Up, or W. Hold Space or left mouse button near a vine to swing.
+## Architecture
 
----
+The project is organized around polymorphic entities and a state-stack architecture:
 
-## 📁 Project Structure
+- `GameState` / `GameStateManager` — Manages transitions between `MenuState` and `PlayState`.
+- `Entity` — Abstract base class for all world objects (`Player`, `Platform`, `Vine`, `AnchorNode`, `BreakableBarrier`, `Hazard`, `Collectable`).
+- `PhysicsEngine` — Axis-separated AABB collision resolution with one-way platforms, moving-platform carry, and gravity.
+- `RotWave` — Rising and pursuing bio-engineered spore tide hazard.
+- `ResourceManager` — Singleton texture cache with bilinear filtering for sprites and point filtering for pixel-art parallax layers.
+- `ParticleSystem` — Singleton particle engine for speed trails, splinters, tail-snap sparks, and spore fog.
+- `Animation` — Frame-accurate spritesheet animation controller.
+
+## Project Structure
 
 ```text
-OOPs cp/
-├── CMakeLists.txt        # Build script linking local lib/libraylib.a
-├── README.md             # Project documentation
-├── .gitignore            # Git ignore rules for build artifacts
-├── .vscode/              # Editor tasks and settings
-│   ├── tasks.json        # Build (Ctrl+Shift+B) and Run tasks
-│   └── settings.json     # IntelliSense and build settings
-├── assets/               # Place textures, audio, fonts here
-├── include/              # Header files (raylib.h, raymath.h, rlgl.h)
-├── lib/                  # Compiled library binary (libraylib.a)
-└── src/
-    └── main.cpp          # Game entry point and game loop
+.
+├── CMakeLists.txt
+├── README.md
+├── assets/
+│   ├── README.md
+│   ├── stringstar fields/   # Parallax background layers
+│   └── textures/            # Character sheet, props, thorns, trees, hanging vines
+├── include/                 # Game class headers
+└── src/                     # Game implementation and entry point
 ```
 
----
+## Building & Running
 
-## 🚀 Building & Running
+### Prerequisites
 
-### Option 1: Terminal (PowerShell / Command Prompt)
+- CMake 3.20+
+- Ninja (or Make)
+- A C++17 compiler (Clang / GCC / MSVC)
+- [Raylib](https://www.raylib.com/) (on macOS: `brew install cmake ninja raylib`)
 
-1. **Configure**:
-   ```powershell
-   cmake -B build -G Ninja
-   ```
+### Compile & Run
 
-2. **Build**:
-   ```powershell
-   cmake --build build
-   ```
+```bash
+cmake -B build -G Ninja
+cmake --build build
+./build/CanopySnap
+```
 
-3. **Run**:
-   ```powershell
-   .\build\RaylibGame.exe
-   ```
+On Windows, run `.\build\CanopySnap.exe`.
+
+## Asset Credits
+
+- Parallax jungle layers from the *Stringstar Fields* asset pack (see `assets/stringstar fields/!readme!.txt`).

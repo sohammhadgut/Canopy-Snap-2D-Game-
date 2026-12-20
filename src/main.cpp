@@ -1,44 +1,39 @@
-#include "raylib.h"
-#include "ResourceManager.h"
 #include "GameStateManager.h"
 #include "MenuState.h"
+#include "ResourceManager.h"
+#include "raylib.h"
 #include <algorithm>
 
 int main() {
-    // Window configuration
-    const int screenWidth = 960;
-    const int screenHeight = 600;
+    constexpr int screenWidth = 960;
+    constexpr int screenHeight = 600;
 
-    // Raylib window initialization
+    // Smooth rendering with VSync, 4x MSAA antialiasing, and resizable window support
+    SetConfigFlags(FLAG_VSYNC_HINT | FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE);
     InitWindow(screenWidth, screenHeight, "Canopy Snap");
+    SetWindowMinSize(800, 500);
     SetTargetFPS(60);
 
-    // Initialize asset system & generate pixel-art textures if not already generated
+    // Disable default Escape-to-quit so Escape cleanly returns from gameplay to the menu
+    SetExitKey(KEY_NULL);
+
     ResourceManager::GetInstance().InitializeDefaultAssets();
 
-    // Create and initialize Game State Manager with the menu
     GameStateManager stateManager;
     stateManager.ChangeState(std::make_unique<MenuState>());
 
-    // Main game loop
     while (!WindowShouldClose() && stateManager.IsRunning()) {
-        // Delta time with clamp to prevent tunneling during lag spikes or window drags
-        float dt = GetFrameTime();
-        dt = std::min(dt, 0.05f);
+        // Clamp dt to prevent tunneling during lag spikes or window drags
+        const float dt = std::min(GetFrameTime(), 0.05f);
 
-        // 1. Update active game state logic & physics
         stateManager.Update(dt);
 
-        // 2. Render active game state
         BeginDrawing();
-        ClearBackground(RAYWHITE);
-
+        ClearBackground(Color{ 10, 16, 26, 255 });
         stateManager.Draw();
-
         EndDrawing();
     }
 
-    // Explicit cleanup
     ResourceManager::GetInstance().UnloadAll();
     CloseWindow();
 

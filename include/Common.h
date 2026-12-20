@@ -2,17 +2,17 @@
 
 #include "raylib.h"
 #include "raymath.h"
+#include <cmath>
+#include <iostream>
+#include <memory>
 #include <string>
 #include <vector>
-#include <memory>
-#include <iostream>
 
 // Entity Types for polymorphic identification
 enum class EntityType {
     NONE,
     PLAYER,
     PLATFORM,
-    ENEMY,
     COLLECTABLE,
     VINE,
     ANCHOR_NODE,
@@ -43,3 +43,21 @@ enum class Direction {
     RIGHT
 };
 
+// Frame-rate independent exponential smoothing factor: use as a += (b - a) * ExpLerpFactor(rate, dt)
+inline float ExpLerpFactor(float rate, float dt) {
+    return 1.0f - std::exp(-rate * dt);
+}
+
+// Frame-rate independent multiplicative damping factor: use as v *= ExpDampFactor(rate, dt)
+inline float ExpDampFactor(float rate, float dt) {
+    return std::exp(-rate * dt);
+}
+
+// Compatibility wrapper across Raylib 5.x (int x, int y) and Raylib 6.x (Vector2 center)
+inline void DrawGlowCircle(Vector2 center, float radius, Color inner, Color outer) {
+#if RAYLIB_VERSION_MAJOR >= 6
+    DrawCircleGradient(center, radius, inner, outer);
+#else
+    DrawCircleGradient(static_cast<int>(center.x), static_cast<int>(center.y), radius, inner, outer);
+#endif
+}

@@ -1,7 +1,6 @@
 #pragma once
 
 #include "Entity.h"
-#include "Animation.h"
 
 class Collectable : public Entity {
 public:
@@ -10,6 +9,8 @@ public:
     void Update(float dt) override;
     void Draw() override;
     void DrawDebug() const override;
+
+    void Reset();
 
     int GetScoreValue() const { return m_scoreValue; }
     bool IsCollected() const { return m_collected; }
@@ -20,6 +21,4 @@ private:
     bool m_collected;
     float m_baseY;
     float m_bobTimer;
-
-    Animation m_animSpin;
 };

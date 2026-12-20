@@ -1,7 +1,7 @@
 #include "BreakableBarrier.h"
 #include "ParticleSystem.h"
+#include <algorithm>
 #include <cmath>
-#include <cstdlib>
 
 BreakableBarrier::BreakableBarrier(Vector2 position, Vector2 size, BarrierType type)
     : Entity(position, size, EntityType::BARRIER),
@@ -9,12 +9,22 @@ BreakableBarrier::BreakableBarrier(Vector2 position, Vector2 size, BarrierType t
       m_isBroken(false),
       m_shakeTimer(0.0f) {}
 
+void BreakableBarrier::Reset() {
+    m_isBroken = false;
+    m_shakeTimer = 0.0f;
+    Activate();
+}
+
+void BreakableBarrier::TriggerHitShake() {
+    m_shakeTimer = 0.22f;
+}
+
 void BreakableBarrier::Break() {
     if (m_isBroken) return;
     m_isBroken = true;
     m_active = false;
 
-    Vector2 center = { m_position.x + m_size.x * 0.5f, m_position.y + m_size.y * 0.5f };
+    const Vector2 center = { m_position.x + m_size.x * 0.5f, m_position.y + m_size.y * 0.5f };
     if (m_barrierType == BarrierType::BRITTLE_WOOD) {
         ParticleSystem::GetInstance().EmitWoodSplinters(center, 30);
     } else {
@@ -24,7 +34,7 @@ void BreakableBarrier::Break() {
 
 void BreakableBarrier::Update(float dt) {
     if (m_shakeTimer > 0.0f) {
-        m_shakeTimer -= dt;
+        m_shakeTimer = std::max(0.0f, m_shakeTimer - dt);
     }
 }
 
@@ -32,25 +42,22 @@ void BreakableBarrier::Draw() {
     if (m_isBroken) return;
 
     Rectangle bounds = GetBounds();
+    if (m_shakeTimer > 0.0f) {
+        bounds.x += std::sin(m_shakeTimer * 85.0f) * 3.5f * (m_shakeTimer / 0.22f);
+    }
 
     if (m_barrierType == BarrierType::BRITTLE_WOOD) {
-        // Brittle cracked ancient logs
         DrawRectangleRec(bounds, Color{ 101, 67, 33, 255 });
         DrawRectangleLinesEx(bounds, 2.0f, Color{ 70, 45, 20, 255 });
 
-        // Cracks & splinter lines
-        float step = 14.0f;
-        for (float y = bounds.y + 6.0f; y < bounds.y + bounds.height - 4.0f; y += step) {
+        for (float y = bounds.y + 6.0f; y < bounds.y + bounds.height - 4.0f; y += 14.0f) {
             DrawLineEx({ bounds.x + 4.0f, y }, { bounds.x + bounds.width - 4.0f, y + 5.0f }, 2.0f, Color{ 50, 30, 15, 255 });
-            // Glowing weak-point fracture
-            DrawLineEx({ bounds.x + 8.0f, y + 2.0f }, { bounds.x + bounds.width - 8.0f, y + 3.0f }, 1.0f, Color{ 230, 126, 34, 180 });
+            DrawLineEx({ bounds.x + 8.0f, y + 2.0f }, { bounds.x + bounds.width - 8.0f, y + 3.0f }, 1.0f, Color{ 230, 140, 45, 200 });
         }
     } else {
-        // Predatory Flora (hostile carnivorous vines / thorn cluster barrier)
         DrawRectangleRec(bounds, Color{ 75, 0, 130, 240 });
         DrawRectangleLinesEx(bounds, 2.0f, Color{ 138, 43, 226, 255 });
 
-        // Pulsing thorn spines
         for (float x = bounds.x + 6.0f; x < bounds.x + bounds.width; x += 16.0f) {
             DrawTriangle({ x, bounds.y }, { x + 8.0f, bounds.y - 10.0f }, { x + 16.0f, bounds.y }, Color{ 220, 20, 60, 255 });
             DrawTriangle({ x, bounds.y + bounds.height }, { x + 16.0f, bounds.y + bounds.height }, { x + 8.0f, bounds.y + bounds.height + 10.0f }, Color{ 220, 20, 60, 255 });

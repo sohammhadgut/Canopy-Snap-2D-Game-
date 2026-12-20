@@ -7,6 +7,10 @@ out/
 # CMake generated files
 CMakeUserPresets.json
 
+# OS metadata
+.DS_Store
+Thumbs.db
+
 # IDE and Editor files
 .vscode/*
 !.vscode/tasks.json
@@ -23,3 +27,4 @@ CMakeUserPresets.json
 *.a
 *.lib
 *.dll
+*.dylib
